@@ -370,6 +370,69 @@ test.describe('Issue Results Page', () => {
 	);
 
 	test(
+		'An issue results link restores the Verdicts filter and the page size',
+		SEEDED_URL,
+		async ({ page, context }) => {
+			let split!: VerdictSplit;
+			let written = '';
+			let restored!: IssueResultsPage;
+
+			await given(
+				'a seeded issue whose results obtained different verdicts',
+				() => {
+					split = verdictSplit(seeded());
+				}
+			);
+			await when(
+				"I pick one result's verdict in the Verdicts filter of its results page and choose fifty results to a page",
+				async () => {
+					const resultsPage = await openResults(page, split.issue, {});
+
+					await resultsPage.toggleFacet('Verdicts', split.verdict);
+					await resultsPage.expectParamsPresent(['columnFilters']);
+					await resultsPage.setRowsPerPage(50);
+					await resultsPage.expectParams({ pageSize: '50', page: null });
+					await resultsPage.expectReady();
+					written = page.url();
+				}
+			);
+			await and(
+				'I open the address that was written in a new tab',
+				async () => {
+					const tab = await context.newPage();
+
+					restored = new IssueResultsPage(tab);
+					await tab.goto(written);
+					await restored.expectLoaded(split.issue.title);
+				}
+			);
+			await then(
+				'the filters and the page size are in its address as they were written',
+				() =>
+					restored.expectParams({
+						columnFilters: new URL(written).searchParams.get('columnFilters'),
+						pageSize: '50',
+						page: null
+					})
+			);
+			await and('fifty results to a page are still chosen', () =>
+				restored.expectRowsPerPage(50)
+			);
+			await and(
+				'the results with that verdict are listed and the others are gone',
+				async () => {
+					for (const resultId of split.dropped) {
+						await restored.expectResultGone(resultId);
+					}
+					for (const resultId of split.kept) {
+						await restored.expectResultListed(resultId);
+					}
+				}
+			);
+		}
+	);
+
+	test(
 		"The Issue sidebar leads between an issue's rules and its results",
 		SEEDED,
 		async ({ page }) => {

@@ -52,6 +52,17 @@ Feature: Issue results
     Then the page size is written to the URL and at most ten results are listed
     And the footer range starts at the first result
 
+  # The read side of the two writes above: the address alone brings the
+  # table back, with nothing kept from the visit that wrote it.
+  @issues @needs-classification @url-params
+  Scenario: An issue results link restores the Verdicts filter and the page size
+    Given a seeded issue whose results obtained different verdicts
+    When I pick one result's verdict in the Verdicts filter of its results page and choose fifty results to a page
+    And I open the address that was written in a new tab
+    Then the filters and the page size are in its address as they were written
+    And fifty results to a page are still chosen
+    And the results with that verdict are listed and the others are gone
+
   @issues @needs-classification
   Scenario: The Issue sidebar leads between an issue's rules and its results
     Given a seeded issue with rules and results
