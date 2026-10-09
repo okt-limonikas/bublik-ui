@@ -1,16 +1,18 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2026 OKTET LTD */
 import { MouseEventHandler, ReactNode } from 'react';
+import { type HistoryState } from '@tanstack/react-router';
 
+import { type Path } from '@/router';
 import { ButtonTw, Icon } from '@/shared/tailwind-ui';
-import { LinkWithProject } from '@/bublik/features/projects';
+import { RouterLinkWithProject } from '@/bublik/features/projects';
 import { useDefaultLogMode } from '@/bublik/features/user-preferences';
 
 import { getUrl } from '../../utils';
 
 /** Where a card's link leads: a page of the app, or another site. */
 export type CellCardLinkTarget =
-	| { to: string; state?: unknown }
+	| { to: Path; state?: HistoryState }
 	| { href: string };
 
 export interface CellCardLinkProps {
@@ -43,9 +45,13 @@ export function CellCardLink({ target, label, onClick }: CellCardLinkProps) {
 					{content}
 				</a>
 			) : (
-				<LinkWithProject to={target.to} state={target.state} onClick={onClick}>
+				<RouterLinkWithProject
+					to={target.to}
+					state={target.state}
+					onClick={onClick}
+				>
 					{content}
-				</LinkWithProject>
+				</RouterLinkWithProject>
 			)}
 		</ButtonTw>
 	);
@@ -85,14 +91,14 @@ export function CellCardValue({
 	}
 
 	return (
-		<LinkWithProject
+		<RouterLinkWithProject
 			to={target.to}
 			state={target.state}
 			onClick={onClick}
 			className="hover:underline"
 		>
 			{children}
-		</LinkWithProject>
+		</RouterLinkWithProject>
 	);
 }
 

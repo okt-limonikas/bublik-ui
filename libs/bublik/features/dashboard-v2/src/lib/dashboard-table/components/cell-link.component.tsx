@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2021-2023 OKTET Labs Ltd. */
 import {
+	type AnchorHTMLAttributes,
 	ReactElement,
 	cloneElement,
+	forwardRef,
 	useCallback,
 	useRef,
 	useState
@@ -17,7 +19,9 @@ import { analyticsEventNames, trackEvent } from '@/bublik/features/analytics';
 import { DashboardCellData } from '@/shared/types';
 import { cn, cva, Tooltip } from '@/shared/tailwind-ui';
 import {
+	LinkWithProject,
 	RouterLinkWithProject,
+	useNavigateWithProject,
 	useRouterNavigateWithProject
 } from '@/bublik/features/projects';
 import { useDefaultLogMode } from '@/bublik/features/user-preferences';
@@ -29,7 +33,7 @@ import {
 	useElementHeight
 } from '@/bublik/features/result-classification';
 
-import { getUrl } from '../../utils';
+import { getCellTarget, getUrl, type CellTarget } from '../../utils';
 
 import {
 	CellCardLink,
@@ -137,13 +141,16 @@ export function CellLink({
 		);
 	}
 
+	const target = getCellTarget(data.payload.url, data.payload?.params, logMode);
+	// The path the card of a cut badge repeats in its header.
 	const to = getUrl(data.payload.url, data.payload?.params, logMode);
 
 	// 2. Link to run with unexpected open on CTRL click
 	if (isLinkToRun) {
 		return (
 			<LinkToRun
-				link={{ to, state: getUnexpectedNavigationState() }}
+				target={target}
+				to={to}
 				cellKey={cellKey}
 				cellString={cellString}
 				bgColor={bgColor}
@@ -165,28 +172,67 @@ export function CellLink({
 			link={{ to }}
 			onLinkClick={trackClick}
 		>
-			<RouterLinkWithProject
+			<CellAnchor
 				{...cellAttributes(cellKey)}
-				to={to}
+				cellTarget={target}
 				onClick={trackClick}
 				className={cn(linkStyles(), bgColor)}
 			>
 				{cellString}
-			</RouterLinkWithProject>
+			</CellAnchor>
 		</LinkHintCard>
 	);
 }
 
-/** A run link and the `location.state` it opens the run page with. */
-interface RunLink {
-	to: Path;
-	state: HistoryState;
+interface CellAnchorProps
+	extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
+	cellTarget: CellTarget;
+	state?: HistoryState;
+}
+
+/**
+ * A cell's link: typed for a route of the tree, the path as built otherwise.
+ * It forwards its ref, which the hover card measures the badge by.
+ */
+const CellAnchor = forwardRef<HTMLAnchorElement, CellAnchorProps>(
+	function CellAnchor({ cellTarget: target, ...props }, ref) {
+		switch (target.kind) {
+			case 'run':
+				return <LinkWithProject ref={ref} {...target.link} {...props} />;
+			case 'log':
+				return <LinkWithProject ref={ref} {...target.link} {...props} />;
+			case 'path':
+				return <RouterLinkWithProject ref={ref} to={target.to} {...props} />;
+		}
+	}
+);
+
+/** Navigates to a cell's target with `state`, typed when it is a route. */
+function useNavigateToCell(): (
+	target: CellTarget,
+	state: HistoryState
+) => void {
+	const navigate = useNavigateWithProject();
+	const navigateTo = useRouterNavigateWithProject();
+
+	return (target, state) => {
+		switch (target.kind) {
+			case 'run':
+				return void navigate({ ...target.link, state });
+			case 'log':
+				return void navigate({ ...target.link, state });
+			case 'path':
+				return navigateTo(target.to, { state });
+		}
+	};
 }
 
 interface LinkToRunProps {
 	cellKey: string;
 	cellString: string | number;
-	link: RunLink;
+	target: CellTarget;
+	/** The path of `target`, for the card of a cut badge. */
+	to: Path;
 	bgColor?: string;
 	destination?: string;
 	heading?: string;
@@ -199,9 +245,9 @@ interface LinkToRunProps {
  * result tables expanded.
  */
 function LinkToRun(props: LinkToRunProps) {
-	const { cellString, cellKey, link, bgColor, destination, heading } = props;
-	const { to } = link;
-	const navigate = useRouterNavigateWithProject();
+	const { cellString, cellKey, target, to, bgColor, destination, heading } =
+		props;
+	const navigate = useNavigateToCell();
 
 	return (
 		<LinkHintCard
@@ -213,9 +259,10 @@ function LinkToRun(props: LinkToRunProps) {
 				trackDashboardTableLinkClick({ cellKey, destinationType: 'run' })
 			}
 		>
-			<RouterLinkWithProject
+			<CellAnchor
 				{...cellAttributes(cellKey)}
-				{...link}
+				cellTarget={target}
+				state={getUnexpectedNavigationState()}
 				onClick={(e) => {
 					trackDashboardTableLinkClick({
 						cellKey,
@@ -226,11 +273,9 @@ function LinkToRun(props: LinkToRunProps) {
 
 					e.preventDefault();
 					if (e.ctrlKey) {
-						navigate(to, {
-							state: getUnexpectedNavigationState(true)
-						});
+						navigate(target, getUnexpectedNavigationState(true));
 					} else {
-						navigate(to, { state: getUnexpectedNavigationState() });
+						navigate(target, getUnexpectedNavigationState());
 					}
 				}}
 				onContextMenu={(e) => {
@@ -243,17 +288,15 @@ function LinkToRun(props: LinkToRunProps) {
 
 					e.preventDefault();
 					if (e.ctrlKey) {
-						navigate(to, {
-							state: getUnexpectedNavigationState(true)
-						});
+						navigate(target, getUnexpectedNavigationState(true));
 					} else {
-						navigate(to, { state: getUnexpectedNavigationState() });
+						navigate(target, getUnexpectedNavigationState());
 					}
 				}}
 				className={cn(linkStyles(), bgColor)}
 			>
 				{cellString}
-			</RouterLinkWithProject>
+			</CellAnchor>
 		</LinkHintCard>
 	);
 }
