@@ -17,8 +17,8 @@ import { analyticsEventNames, trackEvent } from '@/bublik/features/analytics';
 import { DashboardCellData } from '@/shared/types';
 import { cn, cva, Tooltip } from '@/shared/tailwind-ui';
 import {
-	LinkWithProject,
-	useNavigateWithProject
+	RouterLinkWithProject,
+	useRouterNavigateWithProject
 } from '@/bublik/features/projects';
 import { useDefaultLogMode } from '@/bublik/features/user-preferences';
 import {
@@ -165,14 +165,14 @@ export function CellLink({
 			link={{ to }}
 			onLinkClick={trackClick}
 		>
-			<LinkWithProject
+			<RouterLinkWithProject
 				{...cellAttributes(cellKey)}
 				to={to}
 				onClick={trackClick}
 				className={cn(linkStyles(), bgColor)}
 			>
 				{cellString}
-			</LinkWithProject>
+			</RouterLinkWithProject>
 		</LinkHintCard>
 	);
 }
@@ -201,7 +201,7 @@ interface LinkToRunProps {
 function LinkToRun(props: LinkToRunProps) {
 	const { cellString, cellKey, link, bgColor, destination, heading } = props;
 	const { to } = link;
-	const navigate = useNavigateWithProject();
+	const navigate = useRouterNavigateWithProject();
 
 	return (
 		<LinkHintCard
@@ -213,7 +213,7 @@ function LinkToRun(props: LinkToRunProps) {
 				trackDashboardTableLinkClick({ cellKey, destinationType: 'run' })
 			}
 		>
-			<LinkWithProject
+			<RouterLinkWithProject
 				{...cellAttributes(cellKey)}
 				{...link}
 				onClick={(e) => {
@@ -253,7 +253,7 @@ function LinkToRun(props: LinkToRunProps) {
 				className={cn(linkStyles(), bgColor)}
 			>
 				{cellString}
-			</LinkWithProject>
+			</RouterLinkWithProject>
 		</LinkHintCard>
 	);
 }

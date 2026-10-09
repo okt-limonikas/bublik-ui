@@ -2,7 +2,6 @@
 /* SPDX-FileCopyrightText: 2026 OKTET LTD */
 import { useState } from 'react';
 
-import { routes } from '@/router';
 import {
 	ButtonTw,
 	cn,
@@ -116,7 +115,7 @@ function RunCommentChip(props: RunCommentChipProps) {
 								</Tooltip>
 								{/* The Run link of the Actions column. */}
 								<ButtonTw asChild variant="secondary" size="xss">
-									<LinkWithProject to={routes.run({ runId })}>
+									<LinkWithProject to="/runs/$runId" params={{ runId }}>
 										<Icon name="BoxArrowRight" className="mr-1.5" />
 										Run
 									</LinkWithProject>
