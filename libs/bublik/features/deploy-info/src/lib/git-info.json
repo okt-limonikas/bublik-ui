@@ -1,7 +1,1 @@
-{
-	"date": "2026.12.01",
-	"summary": "feat(dashboard): make red NOK badges a preference, off by default",
-	"revision": "180ea7ef2",
-	"branch": "release-2.20.3",
-	"latestTag": "v2.20.3"
-}
+{"date":"2026.12.11","summary":"ci: release without the E2E gate (fork test only, not for merge)","revision":"c43bbcb6","branch":"okt-limonikas/release-test","latestTag":"v2.21.0-beta.0"}
