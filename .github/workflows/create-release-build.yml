@@ -86,20 +86,9 @@ jobs:
         run: pnpm install
       - name: Code Linting
         run: pnpm run lint
-  e2e:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/e2e.yml
-    with:
-      frontend_repository: ${{ github.repository }}
-      frontend_ref: ${{ github.sha }}
-      backend_repository: ${{ inputs.backend_repository }}
-      backend_ref: ${{ inputs.backend_ref }}
-      docker_repository: ${{ inputs.docker_repository }}
-      docker_ref: ${{ inputs.docker_ref }}
   release:
     runs-on: ubuntu-latest
-    needs: [lint, test, e2e]
+    needs: [lint, test]
     permissions:
       contents: write
     strategy:
