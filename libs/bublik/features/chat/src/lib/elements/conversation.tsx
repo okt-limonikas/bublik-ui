@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2024-2026 OKTET LTD */
-import { ComponentProps } from 'react';
+import { ComponentProps, ReactNode, createContext, useContext } from 'react';
 import { ArrowDownIcon } from 'lucide-react';
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
 
@@ -18,7 +18,7 @@ export function Conversation({
 	return (
 		<StickToBottom
 			role="log"
-			initial="smooth"
+			initial="instant"
 			resize={undefined}
 			className={cn('relative flex-1 overflow-y-auto', className)}
 			{...props}
@@ -26,10 +26,35 @@ export function Conversation({
 	);
 }
 
+const HoldScrollContext = createContext<() => void>(() => undefined);
+
+/**
+ * Stop following the bottom edge until the reader returns to it. For content
+ * that grows because the reader opened it: following the growth would scroll
+ * what they just clicked out from under the pointer. Does nothing outside a
+ * conversation.
+ */
+export function useHoldScrollPosition(): () => void {
+	return useContext(HoldScrollContext);
+}
+
+function HoldScrollProvider({ children }: { children: ReactNode }) {
+	const { stopScroll } = useStickToBottomContext();
+
+	return (
+		<HoldScrollContext.Provider value={stopScroll}>
+			{children}
+		</HoldScrollContext.Provider>
+	);
+}
+
 export function ConversationContent({
 	className,
+	children,
 	...props
-}: ComponentProps<typeof StickToBottom.Content>) {
+}: Omit<ComponentProps<typeof StickToBottom.Content>, 'children'> & {
+	children: ReactNode;
+}) {
 	return (
 		// `scrollClassName` targets the inner element that actually scrolls (the
 		// `scrollRef` div), so the scrollbar styling lands on the real scrollbar.
@@ -41,7 +66,9 @@ export function ConversationContent({
 			scrollClassName="styled-scrollbar [scrollbar-width:thin]"
 			className={cn('px-6 py-4', className)}
 			{...props}
-		/>
+		>
+			<HoldScrollProvider>{children}</HoldScrollProvider>
+		</StickToBottom.Content>
 	);
 }
 

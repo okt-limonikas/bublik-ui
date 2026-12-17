@@ -34,6 +34,8 @@ import {
 	DropdownMenuSeparator
 } from '@/shared/tailwind-ui';
 
+import { formatThreadTime } from './thread-time';
+
 export function ChatThreadSidebar() {
 	const { threadId } = useParams();
 	const navigate = useNavigateWithProject();
@@ -243,22 +245,25 @@ function ThreadRow({ thread, isActive, onDelete }: ThreadRowProps) {
 			<LinkWithProject
 				to={`/chat/${thread.id}`}
 				className={cn(
-					'flex items-center gap-2 flex-grow min-w-0 px-2 py-2 text-[0.8125rem] text-text-primary',
+					'flex flex-col gap-0.5 flex-grow min-w-0 px-2 py-1.5 text-[0.8125rem] text-text-primary',
 					thread.is_archived && 'italic opacity-60'
 				)}
-				title={
-					thread.is_streaming
-						? `${thread.title || 'Untitled'} (streaming…)`
-						: thread.title
-				}
+				title={thread.title}
 			>
-				{thread.is_streaming ? (
-					<span
-						aria-label="Streaming"
-						className="size-2 flex-shrink-0 rounded-full bg-primary animate-pulse"
-					/>
-				) : null}
 				<span className="truncate">{thread.title || 'Untitled'}</span>
+				{thread.is_streaming ? (
+					<span className="flex items-center gap-1.5 text-[0.6875rem] not-italic text-primary">
+						<span
+							aria-hidden="true"
+							className="size-1.5 flex-shrink-0 rounded-full bg-primary animate-pulse"
+						/>
+						Answering…
+					</span>
+				) : (
+					<span className="text-[0.6875rem] tabular-nums text-text-menu">
+						{formatThreadTime(thread.updated)}
+					</span>
+				)}
 			</LinkWithProject>
 			<DropdownMenu>
 				<DropdownMenuTrigger

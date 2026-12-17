@@ -18,7 +18,7 @@
  * right after the tool calls.
  *
  * Display-only: it never touches the last message (which owns the live
- * streaming reasoning block -- see `isPartStreaming`), only moves across an
+ * streaming reasoning block -- see `toMessageBlocks`), only moves across an
  * assistant successor, and drops a source message that a full drain leaves
  * empty. Message ids are preserved so React keys stay stable, and unchanged
  * messages are returned by reference.

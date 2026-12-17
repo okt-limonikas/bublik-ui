@@ -5,7 +5,11 @@ import {
 	FormHTMLAttributes,
 	KeyboardEvent,
 	ReactNode,
-	TextareaHTMLAttributes
+	TextareaHTMLAttributes,
+	forwardRef,
+	useImperativeHandle,
+	useLayoutEffect,
+	useRef
 } from 'react';
 import { ArrowUpIcon, Loader2Icon, SquareIcon } from 'lucide-react';
 
@@ -14,6 +18,7 @@ import { cn } from '@/shared/tailwind-ui';
 /** `useChat().status` — drives the submit button icon. */
 export type PromptInputStatus = 'ready' | 'submitted' | 'streaming' | 'error';
 
+/** The message box: one surface holding the text and its toolbar. */
 export function PromptInput({
 	className,
 	...props
@@ -21,7 +26,7 @@ export function PromptInput({
 	return (
 		<form
 			className={cn(
-				'divide-y divide-border-primary rounded-xl border border-border-primary bg-bg-primary',
+				'rounded-xl border border-border-input bg-bg-primary shadow-sm transition-colors focus-within:border-primary',
 				className
 			)}
 			{...props}
@@ -29,11 +34,28 @@ export function PromptInput({
 	);
 }
 
-export function PromptInputTextarea({
-	className,
-	onKeyDown,
-	...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+/** Tallest the text grows before it scrolls, in px (about eight lines). */
+const MAX_TEXTAREA_HEIGHT = 192;
+
+/**
+ * Starts one line tall and grows with the text. Enter sends, Shift+Enter adds
+ * a line.
+ */
+export const PromptInputTextarea = forwardRef<
+	HTMLTextAreaElement,
+	TextareaHTMLAttributes<HTMLTextAreaElement>
+>(function PromptInputTextarea({ className, onKeyDown, value, ...props }, ref) {
+	const innerRef = useRef<HTMLTextAreaElement>(null);
+	useImperativeHandle(ref, () => innerRef.current as HTMLTextAreaElement);
+
+	// The height follows the content: reset it first so it can also shrink.
+	useLayoutEffect(() => {
+		const el = innerRef.current;
+		if (!el) return;
+		el.style.height = 'auto';
+		el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
+	}, [value]);
+
 	function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
 		onKeyDown?.(e);
 		if (e.defaultPrevented) return;
@@ -42,18 +64,21 @@ export function PromptInputTextarea({
 			e.currentTarget.form?.requestSubmit();
 		}
 	}
+
 	return (
 		<textarea
-			rows={2}
+			rows={1}
+			value={value}
 			onKeyDown={handleKeyDown}
 			className={cn(
-				'w-full resize-none bg-transparent border-none px-4 py-3 text-[0.875rem] text-text-primary placeholder:text-text-menu outline-none focus:outline-none focus:ring-0',
+				'styled-scrollbar block w-full resize-none border-none bg-transparent px-4 pb-1 pt-3 text-[0.875rem] leading-relaxed text-text-primary outline-none placeholder:text-text-menu focus:outline-none focus:ring-0',
 				className
 			)}
 			{...props}
+			ref={innerRef}
 		/>
 	);
-}
+});
 
 export function PromptInputToolbar({
 	className,
@@ -63,7 +88,9 @@ export function PromptInputToolbar({
 	children: ReactNode;
 }) {
 	return (
-		<div className={cn('flex items-center justify-between p-2', className)}>
+		<div
+			className={cn('flex items-center justify-between gap-2 p-2', className)}
+		>
 			{children}
 		</div>
 	);
@@ -77,7 +104,9 @@ export function PromptInputTools({
 	children: ReactNode;
 }) {
 	return (
-		<div className={cn('flex items-center gap-1', className)}>{children}</div>
+		<div className={cn('flex min-w-0 items-center gap-1', className)}>
+			{children}
+		</div>
 	);
 }
 
@@ -97,7 +126,7 @@ export function PromptInputSubmit({
 				status === 'streaming' || status === 'submitted' ? 'Stop' : 'Send'
 			}
 			className={cn(
-				'flex size-8 items-center justify-center rounded-lg bg-primary text-white transition-colors hover:bg-primary/90 disabled:bg-border-primary disabled:text-text-menu',
+				'flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-white transition-colors hover:bg-primary/90 disabled:bg-border-primary disabled:text-text-menu',
 				className
 			)}
 			{...props}

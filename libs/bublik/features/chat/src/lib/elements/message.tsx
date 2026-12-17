@@ -18,7 +18,7 @@ export function Message({
 	return (
 		<div
 			className={cn(
-				'group flex flex-col gap-1 py-2',
+				'group flex flex-col gap-1',
 				from === 'user' ? 'items-end' : 'items-start',
 				className
 			)}

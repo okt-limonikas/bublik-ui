@@ -37,20 +37,6 @@ export function getToolStatus(
 }
 
 /**
- * A thinking part has no lifecycle field, so "still streaming" is positional:
- * new parts are only appended after the thinking block closes, so the block is
- * live iff its message is streaming (run loading + last message) and it is the
- * last part of that message.
- */
-export function isPartStreaming(
-	messageIsStreaming: boolean,
-	partIndex: number,
-	partCount: number
-): boolean {
-	return messageIsStreaming && partIndex === partCount - 1;
-}
-
-/**
  * A tool-call's output normally arrives on the part itself, but older runs
  * stored it as a sibling `tool-result` part; fall back to that.
  */

@@ -32,15 +32,16 @@ function CodeBlock({ code, language, className }: CodeBlockProps) {
 	return (
 		<div
 			className={cn(
-				'my-1.5 overflow-hidden rounded-md border bg-background',
+				'my-1.5 overflow-hidden rounded-md border border-border-primary bg-bg-primary',
 				className
 			)}
 		>
-			<div className="flex items-center justify-between border-b bg-muted/80 px-3 py-1.5 text-muted-foreground text-xs">
+			<div className="flex items-center justify-between border-b border-border-primary bg-primary-wash px-3 py-1.5 text-xs text-text-secondary">
 				<span className="font-mono">{language}</span>
 				<button
 					onClick={handleCopy}
-					className="flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors hover:bg-primary-wash"
+					aria-label="Copy code"
+					className="flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors hover:text-primary"
 					type="button"
 				>
 					{isCopied ? (
@@ -57,6 +58,7 @@ function CodeBlock({ code, language, className }: CodeBlockProps) {
 				language={language}
 				theme={resolvedTheme === 'dark' ? 'github-dark' : 'github-light'}
 				addDefaultStyles={false}
+				showLanguage={false}
 				className="[&_pre]:m-0 [&_pre]:overflow-auto [&_pre]:p-3 [&_pre]:text-sm"
 			>
 				{code}

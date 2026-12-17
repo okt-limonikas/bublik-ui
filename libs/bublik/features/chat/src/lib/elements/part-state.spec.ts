@@ -3,12 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from '@tanstack/ai-react';
 
-import {
-	getToolOutput,
-	getToolStatus,
-	isPartStreaming,
-	type ToolCallPart
-} from './part-state';
+import { getToolOutput, getToolStatus, type ToolCallPart } from './part-state';
 
 function toolCall(overrides: Partial<ToolCallPart> = {}): ToolCallPart {
 	return {
@@ -75,14 +70,6 @@ describe('getToolStatus', () => {
 			]
 		} as unknown as UIMessage;
 		expect(getToolStatus(part, message)).toBe('error');
-	});
-});
-
-describe('isPartStreaming', () => {
-	it('is true only for the last part of a streaming message', () => {
-		expect(isPartStreaming(true, 2, 3)).toBe(true);
-		expect(isPartStreaming(true, 1, 3)).toBe(false);
-		expect(isPartStreaming(false, 2, 3)).toBe(false);
 	});
 });
 

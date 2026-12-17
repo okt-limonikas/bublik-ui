@@ -1,13 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2024-2026 OKTET LTD */
-import {
-	FormEvent,
-	MutableRefObject,
-	useEffect,
-	useMemo,
-	useRef,
-	useState
-} from 'react';
+import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { useParams } from 'react-router-dom';
 import {
@@ -16,11 +9,9 @@ import {
 	type UIMessage
 } from '@tanstack/ai-react';
 import {
-	CheckIcon,
 	CopyIcon,
 	DownloadIcon,
 	FoldHorizontalIcon,
-	RefreshCwIcon,
 	UnfoldHorizontalIcon
 } from 'lucide-react';
 
@@ -36,50 +27,12 @@ import {
 	type ChatProvider
 } from '@/services/bublik-api';
 import { useNavigateWithProject } from '@/bublik/features/projects';
-import { useCopyToClipboard, useLocalStorage } from '@/shared/hooks';
-import { ButtonTw, Icon, Tooltip, cn, toast } from '@/shared/tailwind-ui';
+import { useLocalStorage } from '@/shared/hooks';
+import { ButtonTw, Icon, toast } from '@/shared/tailwind-ui';
 
-import {
-	ContextUsageIndicator,
-	Conversation,
-	ConversationContent,
-	ConversationScrollButton,
-	EffortSelect,
-	FileCard,
-	Loader,
-	Message,
-	MessageAction,
-	MessageActions,
-	MessageContent,
-	ModelSelect,
-	PromptInput,
-	PromptInputSubmit,
-	PromptInputTextarea,
-	PromptInputToolbar,
-	PromptInputTools,
-	Reasoning,
-	ReasoningContent,
-	ReasoningTrigger,
-	Response,
-	StreamingIndicator,
-	Suggestion,
-	Suggestions,
-	Tool,
-	ToolContent,
-	ToolHeader,
-	ToolInput,
-	ToolOutput,
-	getToolOutput,
-	getToolStatus,
-	isPartStreaming,
-	parseGeneratedFile
-} from './elements';
-import { regroupTrailingReasoning } from './regroup-reasoning';
-import {
-	threadToMarkdown,
-	downloadMarkdown,
-	messageText
-} from './thread-markdown';
+import { ChatConversation, type ChatRunFailure } from './chat-conversation';
+import { ContextUsageIndicator, EffortSelect, ModelSelect } from './elements';
+import { threadToMarkdown, downloadMarkdown } from './thread-markdown';
 import { ChatThreadSidebar } from './sidebar/chat-thread-sidebar';
 
 /** A concrete model selection: which provider + model id to run. */
@@ -388,6 +341,10 @@ function ChatThread({
 	const { data, isLoading, error, refetch } = useGetChatThreadQuery(threadId, {
 		refetchOnMountOrArgChange: true
 	});
+	// The draft lives here, not in the conversation: that one is remounted
+	// whenever the server-owned transcript changes under a background run, and
+	// a message being typed must outlive it.
+	const [input, setInput] = useState('');
 
 	useEffect(() => {
 		if (!data?.active_run_id) return;
@@ -425,6 +382,8 @@ function ChatThread({
 			terminalRunStatus={
 				data?.active_run_id ? null : data?.latest_run_status ?? null
 			}
+			input={input}
+			onInputChange={setInput}
 			messagesRef={messagesRef}
 			modelControls={modelControls}
 		/>
@@ -477,6 +436,17 @@ function initialUsageState(
 	};
 }
 
+/**
+ * The server ends a run the user stopped with a RUN_ERROR of its own
+ * (`bublik.ai.streaming.produce_run`), which is not a failure to report.
+ */
+function isCancellation(error: Error): boolean {
+	return (
+		(error as Error & { code?: unknown }).code === 'cancelled' ||
+		error.message === 'Run cancelled.'
+	);
+}
+
 function ChatThreadConversation({
 	threadId,
 	url,
@@ -485,6 +455,8 @@ function ChatThreadConversation({
 	initialContextUsage,
 	backgroundRun,
 	terminalRunStatus,
+	input,
+	onInputChange,
 	messagesRef,
 	modelControls
 }: {
@@ -495,11 +467,12 @@ function ChatThreadConversation({
 	initialContextUsage: ChatContextUsage | null;
 	backgroundRun: boolean;
 	terminalRunStatus: string | null;
+	input: string;
+	onInputChange: (value: string) => void;
 	messagesRef: MutableRefObject<UIMessage[]>;
 	modelControls: ModelControls;
 }) {
 	const dispatch = useDispatch();
-	const [input, setInput] = useState('');
 	// Context meter, seeded from the thread's persisted usage then updated live
 	// by the server's CUSTOM events (context usage at run end, compaction
 	// mid-run). Resets naturally with the thread remount (key=threadId).
@@ -554,9 +527,6 @@ function ChatThreadConversation({
 	// recreated when render state changes, so it reads the handler via a ref.
 	const onCustomEventRef = useRef(handleCustomEvent);
 	onCustomEventRef.current = handleCustomEvent;
-	// Constrain the conversation + input to a readable centered column without
-	// moving the scrollbar off the panel edge.
-	const contentWidth = cn('w-full', centered && 'mx-auto max-w-4xl');
 	// Keep the connection stable while model controls update. A reload does not
 	// reconnect to this stream; it reads the server-owned final transcript instead.
 	const urlRef = useRef(url);
@@ -591,12 +561,19 @@ function ChatThreadConversation({
 		onCustomEvent: onCustomEventRef.current
 	});
 
-	function handleSubmit(e: FormEvent) {
-		e.preventDefault();
-		const trimmed = input.trim();
-		if (!trimmed || isLoading || sessionGenerating || backgroundRun) return;
-		setInput('');
-		void sendMessage(trimmed);
+	// Stopped with the button here. `stop()` cuts the stream before the server's
+	// own end-of-run event can arrive, so nothing else would say so.
+	const [stopped, setStopped] = useState(false);
+
+	function handleSend(text: string) {
+		setStopped(false);
+		onInputChange('');
+		void sendMessage(text);
+	}
+
+	function handleRetry() {
+		setStopped(false);
+		void reload();
 	}
 
 	const [cancelChatRun] = useCancelChatRunMutation();
@@ -606,6 +583,7 @@ function ChatThreadConversation({
 	function handleStop() {
 		void cancelChatRun({ threadId });
 		stop();
+		setStopped(true);
 	}
 
 	// Keep the header's export actions fed with the latest messages (see
@@ -613,347 +591,63 @@ function ChatThreadConversation({
 	// regroups trailing reasoning into the next turn.
 	messagesRef.current = messages;
 
-	// A message's trailing reasoning is the model deciding its next step, so it
-	// belongs at the head of the following turn -- otherwise the copy/actions bar
-	// (which follows all parts) renders below reasoning meant for the next
-	// message. See regroup-reasoning.ts.
-	const displayMessages = useMemo(
-		() => regroupTrailingReasoning(messages),
-		[messages]
-	);
+	// How the last run ended, when not with an answer. What the server recorded
+	// (`terminalRunStatus`) describes the thread as it was loaded: it stops
+	// applying once anything has been said since.
+	const sinceLoad = messages.length !== initialMessages.length;
+	let failure: ChatRunFailure | null = null;
+	if (error) {
+		failure = isCancellation(error)
+			? { kind: 'stopped' }
+			: { kind: 'error', message: error.message };
+	} else if (stopped) {
+		failure = { kind: 'stopped' };
+	} else if (!sinceLoad && terminalRunStatus === 'cancelled') {
+		failure = { kind: 'stopped' };
+	} else if (!sinceLoad && terminalRunStatus === 'error') {
+		failure = { kind: 'error', message: 'The run failed in the background.' };
+	}
 
 	const { providers, selection, onSelectionChange, selectedModel, effort } =
 		modelControls;
-	const lastMessage = messages[messages.length - 1];
-	// The run is in flight but nothing has streamed back yet.
-	const showLoader =
-		(backgroundRun || isLoading || sessionGenerating) &&
-		(!lastMessage ||
-			lastMessage.role !== 'assistant' ||
-			lastMessage.parts.length === 0);
-	const busy =
-		status === 'streaming' ||
-		status === 'submitted' ||
-		sessionGenerating ||
-		backgroundRun;
 
 	return (
-		// `relative` anchors the floating composer; the conversation scrolls the
-		// full panel height behind it.
-		<main className="relative flex flex-col flex-grow min-h-0 bg-bg-primary rounded-b-md">
-			<Conversation>
-				{/* Extra bottom padding keeps the last message clear of the composer. */}
-				<ConversationContent
-					className={cn(
-						contentWidth,
-						'pb-40',
-						messages.length === 0 && 'flex min-h-full flex-col'
-					)}
-				>
-					{messages.length === 0 ? (
-						<EmptyState
-							onSuggestion={(s) => {
-								if (!backgroundRun) void sendMessage(s);
-							}}
-						/>
-					) : (
-						displayMessages.map((message, idx) => (
-							<ChatMessage
-								key={message.id}
-								message={message}
-								isStreaming={
-									(isLoading || sessionGenerating) &&
-									idx === displayMessages.length - 1
-								}
-								onRetry={
-									!isLoading &&
-									!sessionGenerating &&
-									idx === displayMessages.length - 1
-										? () => void reload()
-										: undefined
-								}
-							/>
-						))
-					)}
-					{showLoader ? (
-						<Loader
-							label={
-								backgroundRun
-									? 'Working in the background. The response will appear here when ready.'
-									: undefined
-							}
+		<ChatConversation
+			messages={messages}
+			status={status}
+			isStreaming={isLoading || sessionGenerating}
+			isBackgroundRun={backgroundRun}
+			failure={failure}
+			centered={centered}
+			input={input}
+			onInputChange={onInputChange}
+			onSend={handleSend}
+			onStop={handleStop}
+			onRetry={handleRetry}
+			tools={
+				<>
+					<ModelSelect
+						providers={providers}
+						value={encodeSelection(selection)}
+						onValueChange={(v) => onSelectionChange(decodeSelection(v))}
+						encode={(provider, model) => encodeSelection({ provider, model })}
+					/>
+					{selectedModel?.supports_reasoning_effort &&
+					selectedModel.reasoning_efforts.length > 0 &&
+					effort ? (
+						<EffortSelect
+							efforts={selectedModel.reasoning_efforts}
+							value={effort}
+							onValueChange={modelControls.onEffortChange}
 						/>
 					) : null}
-					{terminalRunStatus === 'cancelled' ? (
-						<p className="mt-3 px-3 py-2 text-[0.8125rem] rounded-md text-text-secondary bg-bg-secondary">
-							Response cancelled.
-						</p>
-					) : null}
-					{terminalRunStatus === 'error' ? (
-						<p
-							role="alert"
-							className="mt-3 px-3 py-2 text-[0.8125rem] rounded-md text-bg-error bg-bg-error/10"
-						>
-							The background response failed.
-						</p>
-					) : null}
-					{error ? (
-						<p
-							role="alert"
-							className="mt-3 px-3 py-2 text-[0.8125rem] rounded-md text-bg-error bg-bg-error/10"
-						>
-							{error.message}
-						</p>
-					) : null}
-				</ConversationContent>
-				{/* Lifted above the floating composer. */}
-				<ConversationScrollButton className="bottom-44" />
-			</Conversation>
-			{/* Floating composer: a solid white block (plus a short fade above it)
-			    so scrolled messages can't show through around the input. The
-			    wrapper ignores pointer events so the conversation stays
-			    scrollable; only the input itself captures them. `right-3` stops
-			    the block short of the thin scrollbar (see ConversationContent's
-			    scrollClassName) so it stays visible; the gap sits over the
-			    content's px-6 padding, so no message text shows in it. */}
-			<div className="pointer-events-none absolute bottom-0 left-0 right-3">
-				<div className="h-8 bg-gradient-to-t from-bg-primary to-transparent" />
-				<div className="rounded-b-xl bg-bg-primary px-4 pb-4">
-					{/* The composer keeps a fixed readable width; the layout toggle
-					    only affects the thread column. */}
-					<div className="pointer-events-auto mx-auto w-full max-w-4xl">
-						<PromptInput onSubmit={handleSubmit}>
-							<PromptInputTextarea
-								value={input}
-								onChange={(e) => setInput(e.target.value)}
-								placeholder="Ask about runs, results, logs, history…"
-							/>
-							<PromptInputToolbar>
-								<PromptInputTools>
-									<ModelSelect
-										providers={providers}
-										value={encodeSelection(selection)}
-										onValueChange={(v) => onSelectionChange(decodeSelection(v))}
-										encode={(provider, model) =>
-											encodeSelection({ provider, model })
-										}
-									/>
-									{selectedModel?.supports_reasoning_effort &&
-									selectedModel.reasoning_efforts.length > 0 &&
-									effort ? (
-										<EffortSelect
-											efforts={selectedModel.reasoning_efforts}
-											value={effort}
-											onValueChange={modelControls.onEffortChange}
-										/>
-									) : null}
-									<ContextUsageIndicator
-										tokens={contextUsage?.tokens}
-										limit={
-											contextUsage?.contextLimit ??
-											selectedModel?.limit?.context
-										}
-										compacted={contextUsage?.compacted}
-									/>
-								</PromptInputTools>
-								<PromptInputSubmit
-									status={status}
-									type={busy ? 'button' : 'submit'}
-									onClick={busy ? handleStop : undefined}
-									disabled={!busy && !input.trim()}
-								/>
-							</PromptInputToolbar>
-						</PromptInput>
-					</div>
-				</div>
-			</div>
-		</main>
-	);
-}
-
-function EmptyState({
-	onSuggestion
-}: {
-	onSuggestion: (suggestion: string) => void;
-}) {
-	const examples = [
-		'List the test runs from today',
-		'Give me an overview of run 12345',
-		'Show unexpected results for the latest run'
-	];
-	return (
-		<div className="flex flex-1 flex-col items-center justify-center gap-4 text-center w-full">
-			<Icon name="Bulb" className="size-10 text-primary" />
-			<div>
-				<p className="text-[1rem] font-semibold text-text-primary">
-					Ask anything about your test results
-				</p>
-				<p className="text-[0.8125rem] text-text-secondary">
-					The assistant can query runs, results, logs, history and the
-					dashboard.
-				</p>
-			</div>
-			<Suggestions>
-				{examples.map((example) => (
-					<Suggestion
-						key={example}
-						suggestion={example}
-						onClick={onSuggestion}
+					<ContextUsageIndicator
+						tokens={contextUsage?.tokens}
+						limit={contextUsage?.contextLimit ?? selectedModel?.limit?.context}
+						compacted={contextUsage?.compacted}
 					/>
-				))}
-			</Suggestions>
-		</div>
-	);
-}
-
-function ChatMessage({
-	message,
-	isStreaming,
-	onRetry
-}: {
-	message: UIMessage;
-	isStreaming: boolean;
-	onRetry?: () => void;
-}) {
-	const from = message.role === 'user' ? 'user' : 'assistant';
-	const lastPart = message.parts[message.parts.length - 1];
-	const waitingForText =
-		isStreaming && message.parts.length > 0 && lastPart.type !== 'text';
-
-	return (
-		<Message from={from}>
-			<MessageContent from={from}>
-				{message.parts.map((part, idx) => (
-					<MessagePartView
-						key={idx}
-						part={part}
-						message={message}
-						isUser={from === 'user'}
-						isStreaming={isPartStreaming(
-							isStreaming,
-							idx,
-							message.parts.length
-						)}
-					/>
-				))}
-				{waitingForText ? <StreamingIndicator /> : null}
-			</MessageContent>
-			{from === 'assistant' && !isStreaming ? (
-				<AssistantMessageActions message={message} onRetry={onRetry} />
-			) : null}
-		</Message>
-	);
-}
-
-function AssistantMessageActions({
-	message,
-	onRetry
-}: {
-	message: UIMessage;
-	onRetry?: () => void;
-}) {
-	const [isCopied, setIsCopied] = useState(false);
-	const timeoutRef = useRef<number>(0);
-	const [, copy] = useCopyToClipboard();
-
-	useEffect(() => () => window.clearTimeout(timeoutRef.current), []);
-
-	// Reasoning and tool calls are not copyable; a turn without response text
-	// (e.g. reasoning-only) gets no copy button.
-	const text = messageText(message);
-	if (!text && !onRetry) return null;
-
-	async function handleCopy() {
-		const success = await copy(text);
-		if (success) {
-			setIsCopied(true);
-			window.clearTimeout(timeoutRef.current);
-			timeoutRef.current = window.setTimeout(() => setIsCopied(false), 2000);
-		} else {
-			toast.error('Failed to copy to clipboard');
-		}
-	}
-
-	return (
-		<MessageActions>
-			{text ? (
-				<Tooltip content="Copy response">
-					<MessageAction
-						onClick={() => void handleCopy()}
-						aria-label="Copy response"
-					>
-						{isCopied ? (
-							<CheckIcon className="size-3.5" />
-						) : (
-							<CopyIcon className="size-3.5" />
-						)}
-					</MessageAction>
-				</Tooltip>
-			) : null}
-			{onRetry ? (
-				<Tooltip content="Retry response">
-					<MessageAction onClick={onRetry} aria-label="Retry response">
-						<RefreshCwIcon className="size-3.5" />
-					</MessageAction>
-				</Tooltip>
-			) : null}
-		</MessageActions>
-	);
-}
-
-function MessagePartView({
-	part,
-	message,
-	isUser,
-	isStreaming
-}: {
-	part: UIMessage['parts'][number];
-	message: UIMessage;
-	isUser: boolean;
-	isStreaming: boolean;
-}) {
-	switch (part.type) {
-		case 'text':
-			// User input is shown verbatim; assistant replies render as markdown.
-			return isUser ? (
-				<div className="whitespace-pre-wrap break-words">{part.content}</div>
-			) : (
-				<Response>{part.content}</Response>
-			);
-		case 'thinking':
-			return (
-				<Reasoning isStreaming={isStreaming}>
-					<ReasoningTrigger />
-					<ReasoningContent>{part.content}</ReasoningContent>
-				</Reasoning>
-			);
-		case 'tool-call': {
-			const { output, errorText } = getToolOutput(part, message);
-			// A successful generate_file call renders as a download card;
-			// running/error/unparsable states fall back to the generic tool card.
-			if (part.name === 'generate_file' && !errorText) {
-				const file = parseGeneratedFile(output);
-				if (file) return <FileCard file={file} className="my-1" />;
+				</>
 			}
-			return (
-				<Tool>
-					<ToolHeader name={part.name} status={getToolStatus(part, message)} />
-					<ToolContent>
-						<ToolInput input={part.arguments} />
-						<ToolOutput output={output} errorText={errorText} />
-					</ToolContent>
-				</Tool>
-			);
-		}
-		case 'tool-result':
-			return null; // result is surfaced via the matching tool-call's output
-		case 'structured-output':
-			return (
-				<pre className="my-1 overflow-x-auto rounded-md bg-bg-primary/60 p-2 text-[0.75rem]">
-					{JSON.stringify(part.data ?? part.partial ?? part.raw, null, 2)}
-				</pre>
-			);
-		default:
-			return null;
-	}
+		/>
+	);
 }
