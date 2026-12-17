@@ -1,6 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2024-2026 OKTET LTD */
-import { MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
+import {
+	MutableRefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState
+} from 'react';
 import { useDispatch } from 'react-redux';
 import { useParams } from 'react-router-dom';
 import {
@@ -318,9 +325,10 @@ function NoModelsState() {
 }
 
 /**
- * Loads the server-owned transcript before mounting the conversation. A reload
- * during an active run shows this durable state and waits for the final server
- * update instead of replaying partial output.
+ * Loads the server-owned transcript before mounting the conversation. When the
+ * thread is still being answered, the conversation rejoins that run and shows
+ * it as it is written. Only if it cannot is the stored transcript asked for
+ * again until the run is over.
  */
 function ChatThread({
 	threadId,
@@ -345,12 +353,21 @@ function ChatThread({
 	// whenever the server-owned transcript changes under a background run, and
 	// a message being typed must outlive it.
 	const [input, setInput] = useState('');
+	// The run the conversation tried to rejoin and could not: its events are
+	// gone, or the server does not serve them.
+	const [unjoinedRunId, setUnjoinedRunId] = useState<string | null>(null);
+	const activeRunId = data?.active_run_id ?? null;
+	const waiting = activeRunId !== null && activeRunId === unjoinedRunId;
+	const handleResumeFailed = useCallback(
+		() => setUnjoinedRunId(activeRunId),
+		[activeRunId]
+	);
 
 	useEffect(() => {
-		if (!data?.active_run_id) return;
+		if (!waiting) return;
 		const interval = window.setInterval(() => void refetch(), 1000);
 		return () => window.clearInterval(interval);
-	}, [data?.active_run_id, refetch]);
+	}, [waiting, refetch]);
 
 	if (isLoading) {
 		return (
@@ -378,7 +395,9 @@ function ChatThread({
 			centered={centered}
 			initialMessages={initialMessages}
 			initialContextUsage={data?.context_usage ?? null}
-			backgroundRun={Boolean(data?.active_run_id)}
+			resumeRunId={waiting ? null : activeRunId}
+			onResumeFailed={handleResumeFailed}
+			backgroundRun={waiting}
 			terminalRunStatus={
 				data?.active_run_id ? null : data?.latest_run_status ?? null
 			}
@@ -453,6 +472,8 @@ function ChatThreadConversation({
 	centered,
 	initialMessages,
 	initialContextUsage,
+	resumeRunId,
+	onResumeFailed,
 	backgroundRun,
 	terminalRunStatus,
 	input,
@@ -465,6 +486,10 @@ function ChatThreadConversation({
 	centered: boolean;
 	initialMessages: UIMessage[];
 	initialContextUsage: ChatContextUsage | null;
+	/** The run answering this thread right now, to rejoin and show live. */
+	resumeRunId: string | null;
+	onResumeFailed: () => void;
+	/** A run is going that could not be rejoined: there is nothing to show yet. */
 	backgroundRun: boolean;
 	terminalRunStatus: string | null;
 	input: string;
@@ -527,10 +552,16 @@ function ChatThreadConversation({
 	// recreated when render state changes, so it reads the handler via a ref.
 	const onCustomEventRef = useRef(handleCustomEvent);
 	onCustomEventRef.current = handleCustomEvent;
-	// Keep the connection stable while model controls update. A reload does not
-	// reconnect to this stream; it reads the server-owned final transcript instead.
+	// Keep the connection stable while model controls update. The server tags
+	// every event with its place in the run, so a dropped connection is picked
+	// up from the last event received, and a run that is already going is
+	// joined from its first.
 	const urlRef = useRef(url);
 	urlRef.current = url;
+	// Whether any event has arrived from the server, and whether the rejoin of
+	// `resumeRunId` is still under way.
+	const receivedRef = useRef(false);
+	const rejoiningRef = useRef(false);
 	const connection = useMemo(() => {
 		const thread = encodeURIComponent(threadId);
 		return fetchServerSentEvents(
@@ -554,6 +585,12 @@ function ChatThreadConversation({
 		threadId,
 		connection,
 		initialMessages,
+		initialResumeSnapshot: resumeRunId
+			? { resumeState: { threadId, runId: resumeRunId } }
+			: undefined,
+		onChunk: () => {
+			receivedRef.current = true;
+		},
 		// The message box is locked while a run is going and nothing here shows
 		// a queue, so a send that slips through is dropped, not held for later.
 		queue: 'drop',
@@ -563,6 +600,18 @@ function ChatThreadConversation({
 		},
 		onCustomEvent: onCustomEventRef.current
 	});
+
+	// A rejoin that ends without a single event did not reach the run. Say so,
+	// so that the thread is waited for instead.
+	useEffect(() => {
+		if (!resumeRunId) return;
+		if (isLoading) {
+			rejoiningRef.current = true;
+		} else if (rejoiningRef.current && !receivedRef.current) {
+			rejoiningRef.current = false;
+			onResumeFailed();
+		}
+	}, [resumeRunId, isLoading, onResumeFailed]);
 
 	// Stopped with the button here. `stop()` cuts the stream before the server's
 	// own end-of-run event can arrive, so nothing else would say so.
