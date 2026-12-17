@@ -23,7 +23,7 @@ function quote(text: string): string {
  * reasoning is emitted as a blockquote and tool calls as fenced JSON blocks;
  * tool results and structured output ride along with their call.
  */
-export function threadToMarkdown(messages: UIMessage[]): string {
+export function threadToMarkdown(messages: readonly UIMessage[]): string {
 	const sections: string[] = [];
 
 	for (const message of messages) {

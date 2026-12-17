@@ -36,7 +36,7 @@ const SUGGESTIONS = [
 type ChatRunFailure = { kind: 'stopped' } | { kind: 'error'; message?: string };
 
 interface ChatConversationProps {
-	messages: UIMessage[];
+	messages: readonly UIMessage[];
 	/** `useChat().status`: drives the send button. */
 	status: PromptInputStatus;
 	/** A run started on this page is writing the last message. */

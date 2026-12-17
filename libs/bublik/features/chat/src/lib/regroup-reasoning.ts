@@ -37,7 +37,9 @@ function trailingThinkingCount(parts: Parts): number {
 	return count;
 }
 
-export function regroupTrailingReasoning(messages: UIMessage[]): UIMessage[] {
+export function regroupTrailingReasoning(
+	messages: readonly UIMessage[]
+): UIMessage[] {
 	const out: UIMessage[] = [];
 	// Parts carried over from the previous message, to prepend to the current one.
 	let carried: Parts = [];

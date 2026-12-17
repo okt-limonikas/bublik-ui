@@ -130,7 +130,7 @@ function ChatPanel() {
 	// Latest live messages, written by the conversation on each render so the
 	// header export actions can read them at click time without re-rendering
 	// the panel on every streamed token.
-	const messagesRef = useRef<UIMessage[]>([]);
+	const messagesRef = useRef<readonly UIMessage[]>([]);
 
 	// Clear the export ref on thread change so Copy/Download don't carry the
 	// previous thread's messages while the new one is loading.
@@ -332,7 +332,7 @@ function ChatThread({
 	threadId: string;
 	url: string;
 	centered: boolean;
-	messagesRef: MutableRefObject<UIMessage[]>;
+	messagesRef: MutableRefObject<readonly UIMessage[]>;
 	modelControls: ModelControls;
 }) {
 	// A brand-new thread has no row yet (404); treat that as an empty history
@@ -469,7 +469,7 @@ function ChatThreadConversation({
 	terminalRunStatus: string | null;
 	input: string;
 	onInputChange: (value: string) => void;
-	messagesRef: MutableRefObject<UIMessage[]>;
+	messagesRef: MutableRefObject<readonly UIMessage[]>;
 	modelControls: ModelControls;
 }) {
 	const dispatch = useDispatch();
@@ -551,9 +551,12 @@ function ChatThreadConversation({
 		status,
 		sessionGenerating
 	} = useChat({
-		id: threadId,
+		threadId,
 		connection,
 		initialMessages,
+		// The message box is locked while a run is going and nothing here shows
+		// a queue, so a send that slips through is dropped, not held for later.
+		queue: 'drop',
 		// The server persists before RUN_FINISHED; refresh sidebar metadata only.
 		onFinish: () => {
 			dispatch(bublikAPI.util.invalidateTags([BUBLIK_TAG.Chat]));
